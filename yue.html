@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Trái Tim Lấp Lánh</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        
+        body {
+            background: #000;
+            color: white;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            touch-action: manipulation;
+        }
+        
+        .container {
+            position: relative;
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        .messages-container {
+            position: absolute;
+            width: 300px;
+            height: 300px;
+            z-index: 10;
+            pointer-events: none;
+        }
+        
+        .message {
+            position: absolute;
+            font-size: 14px;
+            color: #ff69b4;
+            font-weight: bold;
+            text-shadow: 0 0 5px currentColor;
+            white-space: nowrap;
+            transform-origin: center;
+            opacity: 0;
+            animation: glow 3s ease-in-out infinite alternate;
+        }
+        
+        @keyframes glow {
+            from {
+                text-shadow: 0 0 3px currentColor;
+            }
+            to {
+                text-shadow: 0 0 8px currentColor, 0 0 12px currentColor;
+            }
+        }
+        
+        .falling-messages {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 5;
+            overflow: visible;
+        }
+        
+        .falling-message {
+            position: absolute;
+            font-size: 18px;
+            color: #ff69b4;
+            font-weight: bold;
+            text-shadow: 0 0 8px currentColor;
+            opacity: 0.8;
+            animation: fall linear infinite;
+        }
+        
+        @keyframes fall {
+            0% {
+                transform: translateY(-50px) scale(0.8);
+                opacity: 0;
+            }
+            10% {
+                opacity: 1;
+                transform: translateY(0) scale(1);
+            }
+            90% {
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100vh) scale(1.2);
+                opacity: 0;
+            }
+        }
+        
+        .instructions {
+            position: absolute;
+            bottom: 20px;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.7);
+            font-size: 12px;
+            width: 100%;
+            z-index: 10;
+            padding: 0 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <canvas id="heartCanvas"></canvas>
+        <div class="messages-container" id="messagesContainer"></div>
+        <div class="falling-messages" id="fallingMessages"></div>
+        <div class="instructions">Chạm và kéo để xoay trái tim</div>
+    </div>
+
+    <script>
+        // Khởi tạo canvas và context
+        const canvas = document.getElementById('heartCanvas');
+        const ctx = canvas.getContext('2d');
+        const messagesContainer = document.getElementById('messagesContainer');
+        const fallingMessages = document.getElementById('fallingMessages');
+        
+        // Đặt kích thước canvas
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            
+            // Cập nhật vị trí container chữ
+            const size = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+            messagesContainer.style.width = size + 'px';
+            messagesContainer.style.height = size + 'px';
+            messagesContainer.style.top = (window.innerHeight - size) / 2 + 'px';
+            messagesContainer.style.left = (window.innerWidth - size) / 2 + 'px';
+        }
+        
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        // Biến màu sắc
+        let hue = 0;
+        
+        // Biến để xoay trái tim 3D
+        let rotationX = 0;
+        let rotationY = 0;
+        let isDragging = false;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+        
+        // Hiệu ứng phồng cho trái tim
+        let pulseScale = 1;
+        let pulseDirection = 1;
+        
+        // Xử lý sự kiện cảm ứng để xoay trái tim
+        canvas.addEventListener('touchstart', (e) => {
+            isDragging = true;
+            lastMouseX = e.touches[0].clientX;
+            lastMouseY = e.touches[0].clientY;
+            e.preventDefault();
+        });
+        
+        canvas.addEventListener('touchmove', (e) => {
+            if (!isDragging) return;
+            
+            const deltaX = e.touches[0].clientX - lastMouseX;
+            const deltaY = e.touches[0].clientY - lastMouseY;
+            
+            rotationY += deltaX * 0.01;
+            rotationX += deltaY * 0.01;
+            
+            lastMouseX = e.touches[0].clientX;
+            lastMouseY = e.touches[0].clientY;
+            
+            e.preventDefault();
+        });
+        
+        canvas.addEventListener('touchend', () => {
+            isDragging = false;
+        });
+        
+        // Các lớp echo của trái tim
+        const echoLayers = [];
+        let echoTimer = 0;
+        const echoInterval = 50;
+        
+        class EchoLayer {
+            constructor() {
+                this.scale = 1;
+                this.alpha = 0.8;
+                this.maxScale = 2.2;
+                this.speed = 0.008;
+                this.hue = hue;
+                this.sparkles = [];
+                this.initSparkles();
+            }
+            
+            initSparkles() {
+                // Tạo 20 tia lửa cho echo layer
+                const sparkleCount = 20;
+                for (let i = 0; i < sparkleCount; i++) {
+                    this.sparkles.push({
+                        angle: Math.random() * Math.PI * 2,
+                        distance: Math.random() * 20 + 10,
+                        size: Math.random() * 1.5 + 1,
+                        speed: Math.random() * 0.02 + 0.01,
+                        offset: Math.random() * Math.PI * 2,
+                        pulseSpeed: Math.random() * 0.05 + 0.02
+                    });
+                }
+            }
+            
+            update() {
+                this.scale += this.speed;
+                this.alpha = 0.8 * (1 - (this.scale - 1) / (this.maxScale - 1));
+                
+                // Cập nhật các tia lửa
+                this.sparkles.forEach(sparkle => {
+                    sparkle.angle += sparkle.speed;
+                });
+                
+                return this.scale < this.maxScale;
+            }
+            
+            draw() {
+                const centerX = canvas.width / 2;
+                const centerY = canvas.height / 2;
+                const scale = 8 * this.scale;
+                
+                ctx.save();
+                ctx.globalAlpha = this.alpha * 0.4;
+                
+                // Vẽ các tia lửa với hiệu ứng phồng
+                this.sparkles.forEach(sparkle => {
+                    const t = sparkle.angle;
+                    const x = centerX + scale * 16 * Math.pow(Math.sin(t), 3);
+                    const y = centerY - scale * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                    
+                    const sparkleX = x + Math.cos(sparkle.angle * 3) * sparkle.distance;
+                    const sparkleY = y + Math.sin(sparkle.angle * 2) * sparkle.distance;
+                    
+                    const pulse = (Math.sin(Date.now() * sparkle.pulseSpeed + sparkle.offset) + 1) / 2;
+                    const sparkleAlpha = pulse * this.alpha;
+                    const sparkleSize = sparkle.size * (0.8 + pulse * 0.4);
+                    
+                    const currentHue = (this.hue + 180) % 360;
+                    
+                    // Hiệu ứng phồng cho tia lửa
+                    ctx.fillStyle = `hsla(${currentHue}, 100%, 80%, ${sparkleAlpha})`;
+                    ctx.beginPath();
+                    ctx.arc(sparkleX, sparkleY, sparkleSize, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+                
+                ctx.restore();
+            }
+        }
+        
+        // Tạo các hạt lấp lánh bên trong trái tim với hiệu ứng phồng
+        const particles = [];
+        const particleCount = 100;
+        
+        class Particle {
+            constructor() {
+                this.reset();
+            }
+            
+            reset() {
+                const centerX = 0;
+                const centerY = 0;
+                const scale = 8;
+                
+                // Tạo điểm trên đường viền trái tim
+                const t = Math.random() * Math.PI * 2;
+                const baseX = scale * 16 * Math.pow(Math.sin(t), 3);
+                const baseY = -scale * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                
+                // Dịch chuyển vào bên trong
+                const offset = (Math.random() - 0.3) * 25;
+                this.baseX = baseX + Math.cos(t) * offset;
+                this.baseY = baseY + Math.sin(t) * offset;
+                this.x = this.baseX;
+                this.y = this.baseY;
+                this.z = Math.random() * 25 - 12.5;
+                
+                this.baseSize = Math.random() * 1.8 + 1;
+                this.size = this.baseSize;
+                this.baseHue = Math.random() * 60 + 300;
+                
+                this.vx = (Math.random() - 0.5) * 0.15;
+                this.vy = (Math.random() - 0.5) * 0.15;
+                this.vz = (Math.random() - 0.5) * 0.08;
+                
+                this.twinkleSpeed = Math.random() * 0.03 + 0.02;
+                this.twinkleOffset = Math.random() * Math.PI * 2;
+                this.pulseSpeed = Math.random() * 0.04 + 0.02;
+                this.pulseOffset = Math.random() * Math.PI * 2;
+            }
+            
+            update() {
+                // Hiệu ứng phồng - di chuyển ra vào từ vị trí gốc
+                const pulse = (Math.sin(Date.now() * this.pulseSpeed + this.pulseOffset) + 1) / 2;
+                const pulseDistance = 8 + pulse * 12; // Phồng ra xa hơn
+                
+                this.x = this.baseX + Math.cos(this.twinkleOffset) * pulseDistance * 0.3;
+                this.y = this.baseY + Math.sin(this.twinkleOffset * 1.5) * pulseDistance * 0.3;
+                this.size = this.baseSize * (0.7 + pulse * 0.6); // Phồng kích thước
+                
+                // Di chuyển nhẹ
+                this.x += this.vx;
+                this.y += this.vy;
+                this.z += this.vz;
+                
+                // Giới hạn di chuyển
+                if (Math.abs(this.x - this.baseX) > 25 || Math.abs(this.y - this.baseY) > 25) {
+                    this.vx *= -0.7;
+                    this.vy *= -0.7;
+                }
+                
+                if (Math.abs(this.z) > 15) {
+                    this.vz *= -1;
+                }
+            }
+            
+            draw() {
+                const cosX = Math.cos(rotationX);
+                const sinX = Math.sin(rotationX);
+                const cosY = Math.cos(rotationY);
+                const sinY = Math.sin(rotationY);
+                
+                let x1 = this.x * cosY - this.z * sinY;
+                let z1 = this.x * sinY + this.z * cosY;
+                
+                let y1 = this.y * cosX - z1 * sinX;
+                let z2 = this.y * sinX + z1 * cosX;
+                
+                const scale = 400 / (400 + z2) * pulseScale;
+                const screenX = x1 * scale + canvas.width / 2;
+                const screenY = y1 * scale + canvas.height / 2;
+                
+                const twinkle = (Math.sin(Date.now() * this.twinkleSpeed + this.twinkleOffset) + 1) / 2;
+                const alpha = 0.5 + twinkle * 0.5;
+                const size = this.size * scale;
+                
+                const currentHue = (this.baseHue + hue) % 360;
+                
+                ctx.save();
+                ctx.globalAlpha = alpha;
+                
+                // Vẽ hạt với hiệu ứng phồng và sáng
+                const gradient = ctx.createRadialGradient(screenX, screenY, 0, screenX, screenY, size * 2);
+                gradient.addColorStop(0, `hsla(${currentHue}, 100%, 95%, 1)`);
+                gradient.addColorStop(0.4, `hsla(${currentHue}, 100%, 75%, 0.9)`);
+                gradient.addColorStop(1, `hsla(${currentHue}, 100%, 55%, 0)`);
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(screenX, screenY, size * 2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Nhân sáng ở trung tâm
+                ctx.fillStyle = `hsla(${currentHue}, 100%, 100%, ${alpha * 0.8})`;
+                ctx.beginPath();
+                ctx.arc(screenX, screenY, size * 0.3, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.restore();
+            }
+        }
+        
+        // Tạo các hạt
+        for (let i = 0; i < particleCount; i++) {
+            particles.push(new Particle());
+        }
+        
+        // Hàm vẽ trái tim chính với hiệu ứng phồng
+        function drawMainHeart() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const scale = 8 * pulseScale;
+            
+            ctx.save();
+            ctx.translate(centerX, centerY);
+            
+            // Vẽ đường viền trái tim chính với hiệu ứng phồng
+            const currentHue = hue % 360;
+            
+            ctx.strokeStyle = `hsla(${currentHue}, 100%, 75%, 0.9)`;
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            
+            ctx.beginPath();
+            for (let t = 0; t <= Math.PI * 2; t += 0.01) {
+                const x = scale * 16 * Math.pow(Math.sin(t), 3);
+                const y = -scale * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+                
+                if (t === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            }
+            ctx.closePath();
+            ctx.stroke();
+            
+            ctx.restore();
+        }
+        
+        // Tạo các dòng chữ chạy quanh
+        const messages = [
+            "Mãi yêu em",
+            "From Yuan with love", 
+            "Trung thu vui vẻ nha vợ",
+            "Trung thu đầy niềm vui nho^^"
+        ];
+        
+        let messageAngle = 0;
+        
+        function createMessages() {
+            messagesContainer.innerHTML = '';
+            
+            messages.forEach((message, index) => {
+                const messageEl = document.createElement('div');
+                messageEl.className = 'message';
+                messageEl.textContent = message;
+                messageEl.style.animationDelay = `${index * 0.8}s`;
+                messagesContainer.appendChild(messageEl);
+            });
+        }
+        
+        function updateMessages() {
+            messageAngle += 0.003;
+            
+            const messages = document.querySelectorAll('.message');
+            const radius = parseInt(messagesContainer.style.width) * 0.4;
+            
+            messages.forEach((message, index) => {
+                const angle = messageAngle + (index * Math.PI * 2) / messages.length;
+                
+                const x = Math.cos(angle) * radius;
+                const y = Math.sin(angle) * radius;
+                
+                const containerWidth = parseInt(messagesContainer.style.width);
+                const containerHeight = parseInt(messagesContainer.style.height);
+                const screenX = x + containerWidth / 2;
+                const screenY = y + containerHeight / 2;
+                
+                const pulse = (Math.sin(Date.now() * 0.002 + index) + 1) / 2;
+                const scale = 0.9 + pulse * 0.2; // Hiệu ứng phồng cho chữ
+                const opacity = 0.7 + Math.sin(Date.now() * 0.001 + index) * 0.3;
+                const currentHue = (hue + index * 30) % 360;
+                
+                message.style.transform = `translate(${screenX}px, ${screenY}px) scale(${scale})`;
+                message.style.opacity = opacity;
+                message.style.color = `hsl(${currentHue}, 100%, 75%)`;
+            });
+        }
+        
+        // Tạo chữ rơi - NHANH HƠN VÀ NHIỀU HƠN
+        const fallingMessagesList = ["Yêu vợ", "Nhớ em vãi ò", "yêu em nhiều"];
+        let fallingMessageTimer = 0;
+        const fallingMessageInterval = 40; // Tạo chữ mới mỗi 0.4 giây (nhanh hơn)
+        const maxFallingMessages = 800; // Tối đa 25 chữ trên màn hình
+        
+        function createFallingMessage() {
+            if (fallingMessages.children.length >= maxFallingMessages) return;
+            
+            const message = fallingMessagesList[Math.floor(Math.random() * fallingMessagesList.length)];
+            const messageEl = document.createElement('div');
+            messageEl.className = 'falling-message';
+            messageEl.textContent = message;
+            messageEl.style.zIndex = '5';
+            
+            // Vị trí ngẫu nhiên
+            const left = Math.random() * 80 + 10; // 10% đến 90%
+            const duration = Math.random() * 3 + 4; // 4-7 giây (nhanh hơn)
+            const delay = Math.random() * 0.5;
+            const currentHue = (hue + Math.random() * 60) % 360;
+            const fontSize = Math.random() * 6 + 16; // 16-22px
+            
+            messageEl.style.left = left + '%';
+            messageEl.style.top = '-30px';
+            messageEl.style.animationDuration = duration + 's';
+            messageEl.style.animationDelay = delay + 's';
+            messageEl.style.color = `hsl(${currentHue}, 100%, 80%)`;
+            messageEl.style.fontSize = fontSize + 'px';
+            messageEl.style.fontWeight = 'bold';
+            
+            // Hiệu ứng xoay nhẹ khi rơi
+            messageEl.style.transform = `rotate(${Math.random() * 10 - 5}deg)`;
+            
+            fallingMessages.appendChild(messageEl);
+            
+            // Xóa message sau khi rơi xong
+            setTimeout(() => {
+                if (messageEl.parentNode === fallingMessages) {
+                    fallingMessages.removeChild(messageEl);
+                }
+            }, (duration + delay) * 1000);
+        }
+        
+        // Vòng lặp animation
+        function animate() {
+            // Xóa canvas
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.08)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Cập nhật màu sắc
+            hue += 0.3;
+            if (hue > 360) hue = 0;
+            
+            // Cập nhật hiệu ứng phồng cho trái tim
+            pulseScale += 0.008 * pulseDirection;
+            if (pulseScale > 1.15) pulseDirection = -1;
+            if (pulseScale < 0.9) pulseDirection = 1;
+            
+            // Cập nhật echo layers
+            echoTimer++;
+            if (echoTimer >= echoInterval) {
+                echoLayers.push(new EchoLayer());
+                echoTimer = 0;
+            }
+            
+            for (let i = echoLayers.length - 1; i >= 0; i--) {
+                if (!echoLayers[i].update()) {
+                    echoLayers.splice(i, 1);
+                } else {
+                    echoLayers[i].draw();
+                }
+            }
+            
+            // Cập nhật và vẽ các hạt
+            particles.forEach(particle => {
+                particle.update();
+                particle.draw();
+            });
+            
+            // Vẽ trái tim chính
+            drawMainHeart();
+            
+            // Cập nhật vị trí các dòng chữ
+            updateMessages();
+            
+            // Tạo chữ rơi - NHANH VÀ NHIỀU
+            fallingMessageTimer++;
+            if (fallingMessageTimer >= fallingMessageInterval) {
+                createFallingMessage();
+                // Tạo thêm 1-2 chữ nữa để có nhiều chữ hơn
+                if (Math.random() > 0.5) {
+                    setTimeout(() => createFallingMessage(), 100);
+                }
+                fallingMessageTimer = 0;
+            }
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // Khởi tạo
+        createMessages();
+        
+        // Tạo chữ rơi ban đầu - NHIỀU HƠN
+        function initFallingMessages() {
+            fallingMessages.innerHTML = '';
+            
+            // Tạo 8 chữ rơi ban đầu
+            for (let i = 0; i < 8; i++) {
+                setTimeout(() => {
+                    createFallingMessage();
+                }, i * 200);
+            }
+        }
+        
+        initFallingMessages();
+        animate();
+    </script>
+</body>
+</html>
